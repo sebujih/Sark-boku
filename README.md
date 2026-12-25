@@ -16,8 +16,11 @@ Bu proje, gönderdiğin [Guezzer — Şarkı Düellosu](https://play.guezzer.com
 
 - **Online oda**: 4 harflik oda kodu + davet linki. Arkadaşlar linke tıklayıp isim ve emoji avatar seçerek katılır.
 - **3–8 oyuncu**, tek elemeli turnuva ağacı (bay geçmelerle birlikte), 2, 3 veya 4 tur.
-- **Tema havuzu**: 75 hazır tema (referans oyunun herkese açık örnek teması **“Yol şarkısı”** dahil) + lobide
-  istediğin kadar (en fazla 20) özel tema ekleme. Her düelloya havuzdan rastgele, daha önce kullanılmamış bir tema çıkar.
+- **Tema havuzu**: 90 hazır tema + lobide istediğin kadar (en fazla 20) özel tema ekleme. Referans oyunun resmî
+  tanıtım sayfalarında herkese açık olan örnekler (**“Yol şarkısı”**, **“Kına gecesinde herkesi ağlatan şarkı”**,
+  **“Düğünde halayı başlatan şarkı”**, **“Arabada ağlarken dinlenecek en iyi şarkı”**, **“Spor salonunda son seti
+  kaldıracak şarkı”**) havuza birebir eklendi; kalanı aynı “vibe cümlesi” tarzında yazıldı. Her düelloya havuzdan
+  rastgele, daha önce kullanılmamış bir tema çıkar.
 - **Şarkı arama ve 30 sn önizleme**: iTunes (birincil) + Deezer (ikincil/yedek kesit) üzerinden arama.
   Arama ve ses sunucu üzerinden geçer; istemciye ham ses adresi verilmez.
 - **“Patlama noktası” (drop)**: 30 sn’lik önizlemenin enerjisi tarayıcıda Web Audio ile analiz edilir; şarkı sessiz
@@ -120,9 +123,11 @@ Ortam değişkenleri (isteğe bağlı):
 
 ### Temalar nereden geliyor?
 
-- Referans sitedeki temaların tam listesi sunucu tarafında tutulduğu için dışarıdan erişilebilir değil; o sitede
-  herkese açık tek örnek tema olan **“Yol şarkısı”** havuza aynen eklendi.
-- Kalan 74 tema aynı tarzda (kısa his/durum/etkinlik başlıkları) bu oyun için hazırlandı.
+- Referans sitedeki temaların tam listesi kendi sunucularında tutulduğu için dışarıdan erişilebilir değil; resmî
+  tanıtım sayfalarında (Türkçe ve İngilizce) herkese açık olan 5 örnek tema havuza birebir eklendi:
+  “Yol şarkısı”, “Kına gecesinde herkesi ağlatan şarkı”, “Düğünde halayı başlatan şarkı”,
+  “Arabada ağlarken dinlenecek en iyi şarkı”, “Spor salonunda son seti kaldıracak şarkı”.
+- Kalan 85 tema aynı tarzda (uzun, durumsal “vibe cümleleri”) bu oyun için yazıldı.
 - Kendi listesini değiştirmek çok kolay: **`shared/topics.ts`** dosyasındaki `BUILTIN_TOPICS` dizisini düzenle,
   sunucuyu yeniden başlat. Ek olarak lobide herkes odaya özel tema ekleyebilir.
 
@@ -169,7 +174,7 @@ sarki-duellosu/
 ├─ shared/                 # İstemci ve sunucunun ortak kullandığı saf kod
 │  ├─ types.ts             # Socket/state tipleri
 │  ├─ constants.ts         # Süre seçenekleri, emoji/renk paleti, limitler
-│  ├─ topics.ts            # 75 hazır tema (düzenlenebilir)
+│  ├─ topics.ts            # 90 hazır tema (düzenlenebilir)
 │  └─ drop.ts              # "Patlama noktası" algoritması (saf fonksiyon)
 ├─ server/src/
 │  ├─ index.ts             # Express + Socket.IO + /api/search + /api/audio
