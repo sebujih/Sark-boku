@@ -1,6 +1,6 @@
 import type { Server } from 'socket.io';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { HOST_GRACE_MS, PRE_ROLL_MS, REVEAL_MS } from '../shared/constants';
+import { HOST_GRACE_MS, PREVIEW_MS, PRE_ROLL_MS, REVEAL_MS } from '../shared/constants';
 import type { CurrentMatchView, RoomState } from '../shared/types';
 import { putSongRecord, type SongRecord } from '../server/src/music';
 import { Room, type InternalPlayer } from '../server/src/room';
@@ -73,6 +73,14 @@ function advance(ms: number): void {
   vi.advanceTimersByTime(ms);
 }
 
+/** Açık olan maç önizlemesini, host "hemen başlat" demiş gibi atlar. */
+function skipPreviewIfNeeded(ctx: Ctx): void {
+  if (ctx.current().status !== 'preview') return;
+  const res = ctx.room.skipPreview(ctx.host.id);
+  if (!res.ok) throw new Error(`skipPreview failed: ${res.error}`);
+  expect(ctx.current().status).toBe('picking');
+}
+
 /** Sıradaki düelloyu baştan sona oynatır (seçim + dinleme + oylama) ve reveal'e getirir. */
 function playMatch(
   ctx: Ctx,
@@ -84,6 +92,7 @@ function playMatch(
     ) => { songKey: string; source: 'itunes' | 'deezer'; startAt: number } | null;
   } = {},
 ): void {
+  skipPreviewIfNeeded(ctx);
   const m = ctx.current();
   expect(m.status).toBe('picking');
   const [p1, p2] = m.pickerIds;
@@ -156,9 +165,17 @@ describe('oda ve lobi kuralları', () => {
     expect(three.room.startGame(three.players[1]!.id)).toMatchObject({ ok: false, error: 'NOT_HOST' });
     expect(three.room.startGame(three.host.id)).toMatchObject({ ok: true });
     expect(three.state().phase).toBe('playing');
-    expect(three.current().status).toBe('picking');
+    // Maç önce "Sıradaki Düello" önizlemesiyle açılır; tema henüz açıklanmaz.
+    expect(three.current().status).toBe('preview');
+    expect(three.current().topic).toBeNull();
     expect(three.state().game?.totalMatches).toBe(2);
     expect(three.state().settings.listenSeconds).toBe(20);
+    advance(PREVIEW_MS - 100);
+    expect(three.current().status).toBe('preview');
+    advance(200);
+    const opened = three.current();
+    expect(opened.status).toBe('picking');
+    expect(opened.topic?.text.length).toBeGreaterThan(1);
   });
 
   it('özel konu ekleme / kaldırma ve tekrar kontrolü', () => {
@@ -204,8 +221,12 @@ describe('turnuva ağacı', () => {
     expect(g.bracket.filter((m) => m.round === 0 && m.bye).every((m) => m.winnerId != null)).toBe(true);
     expect(g.bracket.filter((m) => m.round === 0 && !m.bye).every((m) => m.a && m.b)).toBe(true);
     const m = ctx.current();
-    expect(m.status).toBe('picking');
+    expect(m.status).toBe('preview');
+    expect(m.topic).toBeNull();
     expect(m.number).toBe(1);
+    advance(PREVIEW_MS + 30);
+    expect(ctx.current().status).toBe('picking');
+    expect(ctx.current().number).toBe(1);
   });
 });
 
@@ -213,7 +234,9 @@ describe('düello akışı', () => {
   it('seçimler oylama bitene kadar gizli kalır, oylama erken bitince sonuç açılır', () => {
     const ctx = makeRoom(4, { listenSeconds: 15 });
     ctx.room.startGame(ctx.host.id);
+    advance(PREVIEW_MS + 30);
     const m = ctx.current();
+    expect(m.status).toBe('picking');
     const [p1, p2] = m.pickerIds;
     const voterA = ctx.players.find((p) => p.id !== p1 && p.id !== p2)!;
     const voterB = ctx.players.find((p) => p.id !== p1 && p.id !== p2 && p.id !== voterA.id)!;
@@ -310,7 +333,9 @@ describe('düello akışı', () => {
   it('beraberlikte önce seçimi kilitleyen kazanır', () => {
     const ctx = makeRoom(4, { listenSeconds: 15, voteSeconds: 15 });
     ctx.room.startGame(ctx.host.id);
+    advance(PREVIEW_MS + 30);
     const m = ctx.current();
+    expect(m.status).toBe('picking');
     const [p1, p2] = m.pickerIds;
     expect(ctx.room.submitPick(p1, { songKey: regSong(), source: 'itunes', startAt: 0 }).ok).toBe(true);
     advance(7);
@@ -336,7 +361,9 @@ describe('düello akışı', () => {
   it('hiç oy gelmezse süre sonunda önce seçen kazanır', () => {
     const ctx = makeRoom(3, { listenSeconds: 15, voteSeconds: 15 });
     ctx.room.startGame(ctx.host.id);
+    advance(PREVIEW_MS + 30);
     const m = ctx.current();
+    expect(m.status).toBe('picking');
     const [p1, p2] = m.pickerIds;
     expect(ctx.room.submitPick(p1, { songKey: regSong(), source: 'itunes', startAt: 0 }).ok).toBe(true);
     advance(7);
@@ -358,7 +385,9 @@ describe('düello akışı', () => {
   it('kimse seçemezse yeni konuyla bir kez tekrar denenir, yine olmazsa kura', () => {
     const ctx = makeRoom(3, { pickSeconds: 20, listenSeconds: 15, voteSeconds: 15 });
     ctx.room.startGame(ctx.host.id);
+    advance(PREVIEW_MS + 30);
     const first = ctx.current();
+    expect(first.status).toBe('picking');
     expect(first.pickAttempt).toBe(0);
     advance(20 * 1000 + 80);
     const again = ctx.current();
@@ -373,16 +402,22 @@ describe('düello akışı', () => {
     expect([again.pickerIds[0], again.pickerIds[1]]).toContain(winnerId);
     expect(ctx.state().players.find((p) => p.id === winnerId)!.score).toBe(100);
     expect(reveal.reveal!.sides).toHaveLength(0);
-    // Kura sonrası oylama yok; reveal süresi dolunca sonraki aşama (final) başlar.
+    // Kura sonrası oylama yok; reveal süresi dolunca sıradaki maç önce önizlemeyle açılır.
     advance(REVEAL_MS + 80);
+    const next = ctx.current();
+    expect(next.status).toBe('preview');
+    expect(next.number).toBe(2);
+    expect(next.topic).toBeNull();
+    advance(PREVIEW_MS + 40);
     expect(ctx.current().status).toBe('picking');
-    expect(ctx.current().number).toBe(2);
   });
 
   it('süre bitince yalnızca bir rakip seçtiyse hükmen kazanır', () => {
     const ctx = makeRoom(3, { pickSeconds: 20, listenSeconds: 15, voteSeconds: 15 });
     ctx.room.startGame(ctx.host.id);
+    advance(PREVIEW_MS + 30);
     const m = ctx.current();
+    expect(m.status).toBe('picking');
     const p2 = m.pickerIds[1];
     expect(ctx.room.submitPick(p2, { songKey: regSong(), source: 'itunes', startAt: 4 }).ok).toBe(true);
     advance(20 * 1000 + 80);
@@ -457,8 +492,9 @@ describe('tam turnuva (4 oyuncu)', () => {
     expect(fresh.players.every((p) => p.alive)).toBe(true);
     expect(fresh.game!.recap).toBeNull();
     expect(fresh.game!.bracket.filter((b) => b.status === 'pending')).toHaveLength(2);
-    expect(fresh.game!.bracket.filter((b) => b.status === 'picking')).toHaveLength(1);
+    expect(fresh.game!.bracket.filter((b) => b.status === 'preview')).toHaveLength(1);
     expect(fresh.game!.current!.number).toBe(1);
+    expect(fresh.game!.current!.status).toBe('preview');
     expect(fresh.championId).toBeNull();
   });
 
@@ -469,9 +505,11 @@ describe('tam turnuva (4 oyuncu)', () => {
     expect(g.bracket.filter((b) => b.round === 0)).toHaveLength(2);
     const byeMatch = g.bracket.find((b) => b.bye)!;
     const byeId = byeMatch.winnerId!;
-    expect(g.bracket.find((b) => b.status === 'picking')!.number).toBe(1);
+    expect(g.bracket.find((b) => b.status === 'preview')!.number).toBe(1);
     const semi = ctx.current();
+    expect(semi.status).toBe('preview');
     expect(semi.pickerIds).not.toContain(byeId);
+    skipPreviewIfNeeded(ctx);
     expect(ctx.room.submitPick(semi.pickerIds[0], { songKey: regSong(), source: 'itunes', startAt: 0 }).ok).toBe(true);
     advance(5);
     expect(ctx.room.submitPick(semi.pickerIds[1], { songKey: regSong(), source: 'itunes', startAt: 0 }).ok).toBe(true);
@@ -489,8 +527,11 @@ describe('tam turnuva (4 oyuncu)', () => {
     const final = ctx.current();
     expect(final.number).toBe(2);
     expect(final.round).toBe(1);
+    expect(final.status).toBe('preview');
+    expect(final.topic).toBeNull();
     expect(new Set(final.pickerIds)).toEqual(new Set([byeId, semiWinner]));
     expect(ctx.state().game!.recap).toBeNull(); // turnuva bitmeden recap gönderilmez
+    skipPreviewIfNeeded(ctx);
     expect(ctx.room.submitPick(final.pickerIds[0], { songKey: regSong(), source: 'itunes', startAt: 0 }).ok).toBe(true);
     advance(5);
     expect(ctx.room.submitPick(final.pickerIds[1], { songKey: regSong(), source: 'itunes', startAt: 0 }).ok).toBe(true);
@@ -544,6 +585,63 @@ describe('tam turnuva (4 oyuncu)', () => {
   });
 });
 
+describe('maç öncesi önizleme (Sıradaki Düello)', () => {
+  it('maç önce önizlemeyle açılır, tema gizli kalır, süre bitince seçim başlar', () => {
+    const ctx = makeRoom(4, { pickSeconds: 20, listenSeconds: 15, voteSeconds: 15 });
+    expect(ctx.room.startGame(ctx.host.id)).toMatchObject({ ok: true });
+    const m = ctx.current();
+    expect(m.status).toBe('preview');
+    expect(m.topic).toBeNull();
+    expect(m.number).toBe(1);
+    expect(m.phaseEndsAt - m.phaseStartedAt).toBe(PREVIEW_MS);
+    expect(m.pickedIds).toEqual([]);
+    expect(m.clips).toBeNull();
+    expect(m.myPick).toBeNull();
+    // Önizleme sırasında seçim yapılamaz.
+    expect(ctx.room.submitPick(m.pickerIds[0], { songKey: regSong(), source: 'itunes', startAt: 0 })).toMatchObject({
+      ok: false,
+      error: 'BAD_PHASE',
+    });
+    // Önizlemeyi yalnızca oda sahibi atlayabilir.
+    expect(ctx.room.skipPreview(ctx.players[1]!.id)).toMatchObject({ ok: false, error: 'NOT_HOST' });
+    // Süre dolmadan seçim başlamaz; süre dolunca tema açıklanır ve tam seçim süresi başlar.
+    advance(PREVIEW_MS - 150);
+    expect(ctx.current().status).toBe('preview');
+    expect(ctx.current().topic).toBeNull();
+    advance(250);
+    const pk = ctx.current();
+    expect(pk.status).toBe('picking');
+    expect(pk.topic).not.toBeNull();
+    expect(pk.topic!.text.length).toBeGreaterThan(1);
+    const remain = pk.phaseEndsAt - Date.now();
+    expect(remain).toBeGreaterThan(20 * 1000 - 400);
+    expect(remain).toBeLessThanOrEqual(20 * 1000);
+    // Seçim başladıktan sonra önizleme atlanamaz.
+    expect(ctx.room.skipPreview(ctx.host.id)).toMatchObject({ ok: false, error: 'NOTHING_TO_SKIP' });
+  });
+
+  it('host önizlemeyi hemen başlatabilir; sonraki maç da önizlemeyle açılır', () => {
+    const ctx = makeRoom(3, { listenSeconds: 15, voteSeconds: 15 });
+    ctx.room.startGame(ctx.host.id);
+    expect(ctx.current().status).toBe('preview');
+    expect(ctx.room.skipPreview(ctx.host.id)).toMatchObject({ ok: true });
+    const pk = ctx.current();
+    expect(pk.status).toBe('picking');
+    expect(pk.topic).not.toBeNull();
+    // Yarı finali oyna → final maçı yeniden önizlemeyle açılmalı.
+    playMatch(ctx);
+    finishReveal(ctx);
+    const fin = ctx.current();
+    expect(fin.status).toBe('preview');
+    expect(fin.number).toBe(2);
+    expect(fin.topic).toBeNull();
+    expect(fin.pickerIds).toHaveLength(2);
+    advance(PREVIEW_MS + 40);
+    expect(ctx.current().status).toBe('picking');
+    expect(ctx.current().topic).not.toBeNull();
+  });
+});
+
 describe('bağlantı ve yeniden katılma', () => {
   it('token ile yeniden katılma oyuncuyu geri getirir, yanlış token reddedilir', () => {
     const ctx = makeRoom(3);
@@ -566,6 +664,8 @@ describe('bağlantı ve yeniden katılma', () => {
     expect(st.players.find((p) => p.name === 'Geç Kalan')!.spectator).toBe(true);
     // Oynanan maçta seyirci de oy verenler arasında (4 kişiden 2 seçici → 2 oy veren).
     const m = ctx.current();
+    expect(m.status).toBe('preview');
+    skipPreviewIfNeeded(ctx);
     const [p1, p2] = m.pickerIds;
     expect(ctx.room.submitPick(p1, { songKey: regSong(), source: 'itunes', startAt: 0 }).ok).toBe(true);
     advance(5);

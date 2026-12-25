@@ -1,7 +1,7 @@
 export type PreviewSource = 'itunes' | 'deezer';
 export type Side = 'A' | 'B';
 export type Phase = 'lobby' | 'playing' | 'finished';
-export type MatchStatus = 'pending' | 'picking' | 'listening' | 'voting' | 'reveal' | 'done';
+export type MatchStatus = 'pending' | 'preview' | 'picking' | 'listening' | 'voting' | 'reveal' | 'done';
 
 export interface Settings {
   pickSeconds: number;
@@ -101,9 +101,10 @@ export interface CurrentMatchView {
   total: number;
   round: number;
   roundCount: number;
-  topic: TopicView;
+  /** Önizleme aşamasında tema henüz açıklanmaz (null). */
+  topic: TopicView | null;
   pickerIds: [string, string];
-  status: 'picking' | 'listening' | 'voting' | 'reveal';
+  status: 'preview' | 'picking' | 'listening' | 'voting' | 'reveal';
   phaseStartedAt: number;
   phaseEndsAt: number;
   pickedIds: string[];

@@ -74,11 +74,25 @@ try {
   await shot(veli.page, 'lobby-mobile-audio-toggled');
 
   await ali.page.getByRole('button', { name: /Turnuvayı Başlat/ }).tap();
-  for (const p of players) await p.page.locator('.match-header').waitFor();
+  // Kura / "Sıradaki Düello" önizlemesi
+  for (const p of players) await p.page.locator('.preview-panel').waitFor({ timeout: 20000 });
+  await sleep(300);
+  await shot(ali.page, 'preview-mobile');
+  const prevBanner = (await ali.page.locator('.topic-banner').innerText()).replace(/\s+/g, ' ').trim();
+  console.log('  önizleme üst şeridi:', prevBanner);
+  await ali.page.locator('.preview-foot button').tap();
+  for (const p of players) await p.page.locator('.panel.pick-panel').waitFor({ timeout: 20000 });
+  console.log('  host "Hemen başlat" dedi');
 
   const playMatch = async (queries, label, isFinal) => {
     console.log(`\n--- ${label} ---`);
-    for (const p of players) await p.page.locator('.panel.pick-panel').waitFor();
+    if (await ali.page.locator('.preview-panel').count()) {
+      await sleep(250);
+      await shot(veli.page, `preview-${label}`);
+      await ali.page.locator('.preview-foot button').tap();
+      console.log('  önizleme gösterildi, host başlattı');
+    }
+    for (const p of players) await p.page.locator('.panel.pick-panel').waitFor({ timeout: 20000 });
     await sleep(200);
     const info = [];
     for (const p of players) {
@@ -132,7 +146,8 @@ try {
     if (isFinal) {
       for (const p of players) await p.page.locator('.finished-page').waitFor({ timeout: 20000 });
     } else {
-      for (const p of players) await p.page.locator('.panel.pick-panel').waitFor({ timeout: 20000 });
+      for (const p of players) await p.page.locator('.preview-panel').waitFor({ timeout: 20000 });
+      console.log('  sıradaki düello önizlemesi açıldı');
     }
   };
 
@@ -143,6 +158,16 @@ try {
   await shot(ali.page, 'finished-mobile');
   const champ = (await ali.page.locator('.champ-name').innerText()).trim();
   console.log('\nŞampiyon:', champ);
+
+  // "Ana menüye dön" düğmeleri: final ekranındaki düğme ve üst bardaki "Ana menü" düğmesi
+  await veli.page.locator('.champ-actions button', { hasText: 'Ana menüye dön' }).tap();
+  await veli.page.locator('.hero-title').waitFor({ timeout: 10000 });
+  console.log('Final ekranındaki "Ana menüye dön" çalıştı');
+  await ali.page.locator('.menu-btn').tap();
+  await ali.page.locator('.hero-title').waitFor({ timeout: 10000 });
+  console.log('Üst bardaki "Ana menü" düğmesi çalıştı');
+  await shot(ali.page, 'home-after-menu-mobile');
+
   console.log('Konsol hataları:', errors.length, errors.slice(0, 5));
   console.log('Notlar:', notes);
 } catch (err) {

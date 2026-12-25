@@ -63,10 +63,27 @@ export function isAllowedAudioUrl(raw: string): boolean {
   }
 }
 
+// Aynı ses adresi için imzalı token'ı önbellekle: her durum yayınında adres değişmesin
+// (istemcilerde gereksiz yeniden yüklemeyi / sesin baştan başlamasını önler).
+const signedCache = new Map<string, { url: string; exp: number }>();
+const SIGNED_CACHE_MAX = 3000;
+const SIGNED_REUSE_MARGIN_MS = 60 * 60 * 1000; // en az 1 saat geçerliliği kaldıysa aynı token kullanılır
+
 export function signAudioUrl(raw: string, now = Date.now()): string {
-  const payload = Buffer.from(JSON.stringify({ u: raw, e: now + AUDIO_TOKEN_TTL_MS })).toString('base64url');
+  const cached = signedCache.get(raw);
+  if (cached && cached.exp - now > SIGNED_REUSE_MARGIN_MS) return cached.url;
+  const exp = now + AUDIO_TOKEN_TTL_MS;
+  const payload = Buffer.from(JSON.stringify({ u: raw, e: exp })).toString('base64url');
   const sig = createHmac('sha256', AUDIO_SECRET).update(payload).digest('base64url');
-  return `/api/audio?t=${payload}.${sig}`;
+  const url = `/api/audio?t=${payload}.${sig}`;
+  signedCache.delete(raw);
+  signedCache.set(raw, { url, exp });
+  while (signedCache.size > SIGNED_CACHE_MAX) {
+    const first = signedCache.keys().next().value;
+    if (first === undefined) break;
+    signedCache.delete(first);
+  }
+  return url;
 }
 
 export function verifyAudioToken(token: string): string | null {

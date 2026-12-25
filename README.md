@@ -32,7 +32,14 @@ Bu proje, gönderdiğin [Guezzer — Şarkı Düellosu](https://play.guezzer.com
   parça bağlantısı açılır.
 - **Hoparlör seçimi**: Aynı odadaysanız sesi tek cihazda (varsayılan: odayı kuranın cihazı) açık bırakırsınız;
   uzaktan oynuyorsanız herkes kendi cihazında sesi açar. Herkesin hoparlörü kapatmasına karşı uyarı gösterilir.
+- **Maç öncesi “Sıradaki Düello” önizlemesi**: Her düellodan önce kısa bir önizleme ekranı gelir; iki rakip VS kartında,
+  turnuva ağacı ve geri sayım gösterilir. Tema referans oyundaki gibi önizlemede gizli kalır; süre dolunca (veya oda
+  sahibi “Hemen başlat” deyince) tema açıklanır ve seçim süresi sıfırdan başlar.
+- **Ses kontrolleri**: Dinleme sırasında herkes kendi cihazında **Sesi durdur / Devam et** yapabilir; ana ses seviyesi
+  kaydırıcısı (üst bardaki hoparlör düğmesi ve dinleme ekranı, %0–100, sessize al) tüm seslere uygulanır ve cihazda
+  hatırlanır. Aşama veya maç değişince, odadan çıkınca ya da sekme arka plana geçince tüm sesler anında kesilir.
 - **Karanlık tema (varsayılan) + açık tema**: Sağ üstteki güneş/ay düğmesiyle anında değişir, tercih hatırlanır.
+- **Ana menü**: Üst bardaki ev düğmesi ve final ekranındaki “Ana menüye dön” ile odadan çıkıp ana menüye dönülür.
 - **Bağlantı dayanıklılığı**: Sayfa yenilenince aynı oyuncu olarak geri dönülür; aynı oturum ikinci bir sekmede
   açılırsa “başka cihazdan girildi” penceresi çıkar; host koparsa 25 sn sonra yetki devreder.
 
@@ -60,7 +67,7 @@ npm start         # http://localhost:3001 üzerinden siteyi + WebSocket'i sunar
 Test ve tip kontrolü:
 
 ```bash
-npm test          # 26 birim testi (turnuva ağacı, oyun akışı, patlama noktası)
+npm test          # 28 birim testi (turnuva ağacı, önizleme, oyun akışı, patlama noktası)
 npm run typecheck # istemci + sunucu TypeScript kontrolü
 ```
 

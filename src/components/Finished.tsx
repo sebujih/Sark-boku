@@ -8,7 +8,7 @@ import { Artwork } from './Artwork';
 import { Avatar } from './Avatar';
 import { Bracket } from './Bracket';
 import { Confetti } from './Confetti';
-import { IconCrown, IconExternal, IconPlay, IconRefresh, IconStop, IconTrophy } from './icons';
+import { IconCrown, IconExternal, IconHome, IconPlay, IconRefresh, IconStop, IconTrophy } from './icons';
 
 export function Finished({
   state,
@@ -83,6 +83,9 @@ export function Finished({
             )}
             <button type="button" className="btn btn-paper btn-xl" onClick={() => void copyResult()}>
               📋 Sonucu kopyala
+            </button>
+            <button type="button" className="btn btn-paper btn-xl" onClick={() => void actions.leave()}>
+              <IconHome size={18} /> Ana menüye dön
             </button>
           </div>
           {isHost && connected < MIN_PLAYERS && (

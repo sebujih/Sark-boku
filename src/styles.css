@@ -4326,3 +4326,315 @@ img {
     scroll-behavior: auto !important;
   }
 }
+
+/* --------------------------------------------------------------------------
+   Düello önizlemesi (Sıradaki Düello), ses seviyesi ve dinleme kontrolleri
+   -------------------------------------------------------------------------- */
+
+.topic-banner.is-preview {
+  background: var(--grape);
+  color: #fff8ee;
+}
+.topic-banner.is-preview .topic-emoji {
+  filter: drop-shadow(2px 2px 0 rgba(12, 8, 28, 0.35));
+}
+.topic-banner.is-preview .topic-kicker {
+  color: rgba(255, 248, 238, 0.76);
+}
+.topic-banner.is-preview .topic-text h2 {
+  color: #fff8ee;
+}
+.topic-banner.is-preview .ring-bg {
+  fill: rgba(20, 16, 40, 0.35);
+  stroke: rgba(255, 248, 238, 0.25);
+}
+.topic-banner.is-preview .ring-fg {
+  stroke: var(--sun);
+}
+.topic-banner.is-preview .timer-ring.is-urgent .ring-fg {
+  stroke: #fff8ee;
+}
+.topic-banner.is-preview .timer-center {
+  color: #fff8ee;
+}
+.topic-banner.is-preview .timer-center span {
+  color: rgba(255, 248, 238, 0.82);
+}
+
+.preview-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.preview-head {
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 7px;
+}
+.preview-head h2 {
+  font-size: clamp(26px, 4vw, 38px);
+}
+.preview-head p {
+  max-width: 560px;
+  color: var(--ink-2);
+  font-weight: 600;
+  font-size: 14.5px;
+}
+
+.versus-card {
+  display: flex;
+  align-items: stretch;
+  gap: 10px;
+}
+.versus-side {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 22px 12px 14px;
+  border: 2.5px solid var(--ink);
+  border-radius: 20px;
+  background: var(--surface-3);
+  box-shadow: var(--shadow-sm);
+  position: relative;
+  overflow: hidden;
+  text-align: center;
+}
+.versus-side::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 11px;
+  background: var(--pcolor, var(--grape));
+  border-bottom: 2.5px solid var(--ink);
+}
+.versus-side.is-me {
+  background: var(--tint-sun);
+}
+.versus-side .avatar {
+  margin-top: 6px;
+  border-radius: 30%;
+  box-shadow: 3px 3px 0 var(--shadow-c);
+}
+.versus-name {
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: clamp(20px, 3.4vw, 27px);
+  line-height: 1.1;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.versus-tag {
+  display: inline-flex;
+  align-items: center;
+  font-family: var(--font-display);
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.07em;
+  padding: 3px 10px;
+  border-radius: 999px;
+  border: 1.5px solid var(--ink);
+  background: var(--surface);
+  color: var(--ink);
+  white-space: nowrap;
+}
+.versus-tag.is-you {
+  background: var(--sun);
+  color: var(--ink-fixed);
+  border-color: var(--pill-border);
+}
+.versus-mid {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0 -26px;
+  z-index: 2;
+}
+.vs-big {
+  width: 66px;
+  height: 66px;
+  font-size: 24px;
+  border-radius: 20px;
+}
+
+.preview-note {
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 8px;
+  background: var(--tint-sun);
+  border: 2px dashed var(--soft-4);
+  border-radius: 14px;
+  padding: 10px 14px;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--ink-2);
+}
+.preview-note svg {
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+.preview-note strong {
+  color: var(--ink);
+}
+
+.preview-bracket {
+  border-top: 2px dashed var(--soft-3);
+  padding-top: 12px;
+}
+.preview-foot {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  min-height: 44px;
+}
+.preview-wait {
+  font-weight: 800;
+  font-size: 14px;
+  color: var(--ink-2);
+}
+
+/* Ana ses seviyesi kaydırıcısı */
+.volume-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.volume-row.is-compact {
+  gap: 6px;
+}
+.volume-mute-btn {
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  border: 2px solid var(--ink);
+  background: var(--surface-3);
+  display: inline-grid;
+  place-items: center;
+  padding: 0;
+  box-shadow: 2px 2px 0 var(--shadow-c);
+  flex-shrink: 0;
+  color: var(--ink);
+  -webkit-tap-highlight-color: transparent;
+}
+.volume-mute-btn:active {
+  transform: translate(1px, 1px);
+  box-shadow: none;
+}
+.volume-range {
+  flex: 1;
+  min-width: 0;
+  accent-color: var(--grape);
+  height: 24px;
+  cursor: pointer;
+  margin: 0;
+}
+.volume-pct {
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: 13px;
+  min-width: 40px;
+  text-align: right;
+  color: var(--ink-2);
+  font-variant-numeric: tabular-nums;
+}
+.vol-wrap {
+  position: relative;
+  display: inline-flex;
+}
+.vol-btn.is-muted {
+  color: var(--coral-deep);
+}
+.vol-popover {
+  position: absolute;
+  top: calc(100% + 10px);
+  right: 0;
+  z-index: 60;
+  width: 250px;
+  background: var(--surface);
+  border: 2.5px solid var(--ink);
+  border-radius: 16px;
+  box-shadow: var(--shadow-sm);
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.vol-popover-title {
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: 12.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.07em;
+  color: var(--ink-2);
+}
+.vol-popover-hint {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--muted);
+  line-height: 1.35;
+}
+
+/* Dinleme ekranındaki ses kontrolleri */
+.listen-controls-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 8px 10px;
+  background: var(--soft-1);
+  border: 2px dashed var(--soft-3);
+  border-radius: 14px;
+}
+.listen-controls-row .volume-row {
+  flex: 1;
+  min-width: 160px;
+}
+
+@media (max-width: 460px) {
+  .menu-btn-label {
+    display: none;
+  }
+  .menu-btn {
+    padding: 5px 8px;
+  }
+}
+
+@media (max-width: 480px) {
+  .header-tag {
+    display: none;
+  }
+  .versus-side {
+    padding: 20px 8px 12px;
+  }
+  .versus-side .avatar {
+    width: 62px !important;
+    height: 62px !important;
+    font-size: 32px !important;
+  }
+  .vs-big {
+    width: 52px;
+    height: 52px;
+    font-size: 19px;
+    border-radius: 16px;
+  }
+  .versus-mid {
+    margin: 0 -22px;
+  }
+  .volume-pct {
+    min-width: 34px;
+    font-size: 12px;
+  }
+  .vol-popover {
+    width: 232px;
+  }
+}

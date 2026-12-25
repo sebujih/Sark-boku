@@ -9,11 +9,32 @@ export interface AudioSnapshot {
   ctxState: string;
   playingKey: string | null;
   bufferingKey: string | null;
+  /** 0..1 arası ana ses seviyesi (0 = sessiz). Tüm seslere uygulanır. */
+  volume: number;
+}
+
+const VOLUME_KEY = 'sd:volume';
+const DEFAULT_VOLUME = 0.8;
+
+function readStoredVolume(): number {
+  try {
+    const raw = window.localStorage.getItem(VOLUME_KEY);
+    if (raw !== null) {
+      const n = Number(raw);
+      if (Number.isFinite(n)) return Math.min(1, Math.max(0, n));
+    }
+  } catch {
+    /* depolama kapalıysa varsayılan */
+  }
+  return DEFAULT_VOLUME;
 }
 
 const listeners = new Set<() => void>();
-let snapshot: AudioSnapshot = { ctxState: 'none', playingKey: null, bufferingKey: null };
+let volume = typeof window === 'undefined' ? DEFAULT_VOLUME : readStoredVolume();
+let lastNonZeroVolume = volume > 0 ? volume : DEFAULT_VOLUME;
+let snapshot: AudioSnapshot = { ctxState: 'none', playingKey: null, bufferingKey: null, volume };
 let ctx: AudioContext | null = null;
+let masterGain: GainNode | null = null;
 
 function notify(): void {
   for (const l of listeners) l();
@@ -33,6 +54,38 @@ export function useAudio(): AudioSnapshot {
   return useSyncExternalStore(subscribe, () => snapshot, () => snapshot);
 }
 
+/** Kaydırıcı hissi için karesel eğri: %80 → 0.64, %100 → 1.0 */
+function effectiveGain(): number {
+  return volume * volume;
+}
+
+function applyVolume(): void {
+  if (!masterGain || !ctx) return;
+  try {
+    masterGain.gain.setTargetAtTime(effectiveGain(), ctx.currentTime, 0.02);
+  } catch {
+    masterGain.gain.value = effectiveGain();
+  }
+}
+
+export function setVolume(v: number): void {
+  if (!Number.isFinite(v)) return;
+  const next = Math.min(1, Math.max(0, v));
+  volume = next;
+  if (next > 0) lastNonZeroVolume = next;
+  try {
+    window.localStorage.setItem(VOLUME_KEY, String(next));
+  } catch {
+    /* yoksay */
+  }
+  applyVolume();
+  setSnapshot({ volume: next });
+}
+
+export function toggleMute(): void {
+  setVolume(volume > 0.001 ? 0 : lastNonZeroVolume || DEFAULT_VOLUME);
+}
+
 function getCtx(): AudioContext {
   if (!ctx) {
     const Ctor =
@@ -44,6 +97,15 @@ function getCtx(): AudioContext {
     syncCtxState();
   }
   return ctx;
+}
+
+function ensureMaster(c: AudioContext): GainNode {
+  if (!masterGain) {
+    masterGain = c.createGain();
+    masterGain.gain.value = effectiveGain();
+    masterGain.connect(c.destination);
+  }
+  return masterGain;
 }
 
 function syncCtxState(): void {
@@ -60,6 +122,7 @@ export function getAudioContext(): AudioContext {
 export async function unlockAudio(): Promise<boolean> {
   try {
     const c = getCtx();
+    ensureMaster(c);
     if (c.state !== 'running') {
       await c.resume();
     }
@@ -75,6 +138,7 @@ export function installAudioUnlock(): () => void {
   const handler = (): void => {
     try {
       const c = getCtx();
+      ensureMaster(c);
       if (c.state === 'suspended') {
         void c
           .resume()
@@ -159,6 +223,7 @@ export async function loadBuffer(url: string): Promise<AudioBuffer> {
   }
   const raw = await fetchRaw(url);
   const c = getCtx();
+  ensureMaster(c);
   const buf = await c.decodeAudioData(raw.slice(0));
   decodedCache.set(url, buf);
   while (decodedCache.size > DECODED_MAX) {
@@ -218,7 +283,7 @@ export async function playManual(key: string, url: string, startAt: number, dura
     source.buffer = buf;
     const gain = c.createGain();
     gain.gain.value = gainFor(url);
-    source.connect(gain).connect(c.destination);
+    source.connect(gain).connect(ensureMaster(c));
     const node: ManualNode = { source, gain, key };
     manual = node;
     source.onended = () => {
@@ -228,6 +293,12 @@ export async function playManual(key: string, url: string, startAt: number, dura
       }
     };
     source.start(0, offset, dur);
+    // Sert bitiş sınırı (tarayıcı farklılıklarına karşı)
+    try {
+      source.stop(c.currentTime + dur + 0.08);
+    } catch {
+      /* yoksay */
+    }
     setSnapshot({ bufferingKey: null, playingKey: key });
   } catch (err) {
     if (seq === manualSeq) setSnapshot({ bufferingKey: null, playingKey: null });
@@ -245,26 +316,74 @@ export interface DuelAudioOptions {
   listenSeconds: number;
 }
 
+interface DuelNode {
+  source: AudioBufferSourceNode;
+  gain: GainNode;
+}
+
+const duelNodes = new Set<DuelNode>();
+let duelEpoch = 0;
+
+function killDuelNodes(set: Set<DuelNode>): void {
+  if (set.size === 0) return;
+  const c = ctx;
+  const t = c ? c.currentTime : 0;
+  for (const n of set) {
+    duelNodes.delete(n);
+    try {
+      n.source.onended = null;
+    } catch {
+      /* yoksay */
+    }
+    try {
+      if (c) n.gain.gain.setTargetAtTime(0, t, 0.015);
+      n.source.stop(t + 0.1);
+    } catch {
+      /* bitmiş olabilir */
+    }
+  }
+  set.clear();
+}
+
+/** Çalan/planlanmış tüm düello seslerini anında keser. */
+export function stopDuelAudio(): void {
+  duelEpoch++;
+  killDuelNodes(duelNodes);
+}
+
+/** Ne çalıyorsa (düello + manuel tekrar dinleme) hepsini anında keser. */
+export function stopAllAudio(): void {
+  stopManual();
+  stopDuelAudio();
+}
+
 /**
- * A ve B'yi sunucu takvimine göre planlar. Dönen fonksiyon planı iptal eder.
+ * A ve B'yi sunucu takvimine göre planlar. Dönen fonksiyon bu planı iptal eder.
  * Ses bağlamı çalışmıyorsa hiçbir şey planlamaz (arayüz "Sesi başlat" gösterir).
+ * Her kaynak, süresi dolunca (cleanup çağrılmasa bile) kendiliğinden susar.
  */
 export function startDuelAudio(opts: DuelAudioOptions): () => void {
   let cancelled = false;
-  const nodes: Array<{ source: AudioBufferSourceNode; gain: GainNode }> = [];
   let c: AudioContext;
   try {
     c = getCtx();
+    ensureMaster(c);
   } catch {
     return () => undefined;
   }
   if (c.state !== 'running') return () => undefined;
 
+  // Önceki düellodan kalan ses varsa temizle
+  killDuelNodes(duelNodes);
+  const epoch = duelEpoch;
+  const myNodes = new Set<DuelNode>();
+
   void (async () => {
     try {
       const [bufA, bufB] = await Promise.all([loadBuffer(opts.clips.A.url), loadBuffer(opts.clips.B.url)]);
-      if (cancelled || c.state !== 'running') return;
+      if (cancelled || epoch !== duelEpoch || c.state !== 'running') return;
       const L = opts.listenSeconds;
+      const master = ensureMaster(c);
       for (const side of ['A', 'B'] as const) {
         const clip = opts.clips[side];
         const buf = side === 'A' ? bufA : bufB;
@@ -278,13 +397,26 @@ export function startDuelAudio(opts: DuelAudioOptions): () => void {
         const remaining = Math.min(L - lateBy, buf.duration - offset);
         if (remaining <= 0.05) continue;
         const delay = Math.max(0, (startSrv - nowS) / 1000) + 0.05;
+        const when = c.currentTime + delay;
         const source = c.createBufferSource();
         source.buffer = buf;
         const gain = c.createGain();
         gain.gain.value = gainFor(clip.url);
-        source.connect(gain).connect(c.destination);
-        source.start(c.currentTime + delay, offset, remaining);
-        nodes.push({ source, gain });
+        source.connect(gain).connect(master);
+        const node: DuelNode = { source, gain };
+        myNodes.add(node);
+        duelNodes.add(node);
+        source.onended = () => {
+          myNodes.delete(node);
+          duelNodes.delete(node);
+        };
+        source.start(when, offset, remaining);
+        // Sert bitiş sınırı: arayüz/cleanup gecikse bile ses süresinden uzun çalamaz.
+        try {
+          source.stop(when + remaining + 0.08);
+        } catch {
+          /* yoksay */
+        }
       }
     } catch (err) {
       console.warn('[audio] düello sesi planlanamadı:', err);
@@ -293,17 +425,21 @@ export function startDuelAudio(opts: DuelAudioOptions): () => void {
 
   return () => {
     cancelled = true;
-    if (!nodes.length) return;
-    try {
-      const t = c.currentTime;
-      for (const n of nodes) {
-        n.gain.gain.setTargetAtTime(0, t, 0.02);
-        n.source.stop(t + 0.12);
+    for (const n of myNodes) {
+      duelNodes.delete(n);
+      try {
+        n.source.onended = null;
+      } catch {
+        /* yoksay */
       }
-    } catch {
-      /* bazı düğümler zaten bitmiş olabilir */
+      try {
+        n.gain.gain.setTargetAtTime(0, c.currentTime, 0.02);
+        n.source.stop(c.currentTime + 0.12);
+      } catch {
+        /* bitmiş olabilir */
+      }
     }
-    nodes.length = 0;
+    myNodes.clear();
   };
 }
 

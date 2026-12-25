@@ -6,7 +6,7 @@ import { SiteHeader } from './components/Header';
 import { Home, JoinGate } from './components/Home';
 import { Lobby } from './components/Lobby';
 import type { PushToast, RoomActions, ToastTone } from './lib/actions';
-import { installAudioUnlock, stopManual } from './lib/audio';
+import { installAudioUnlock, stopAllAudio } from './lib/audio';
 import { copyText, errorText, inviteLink } from './lib/format';
 import { emitAck, setServerTime, socket } from './lib/socket';
 import { clearSession, loadProfile, loadSession, loadTheme, saveProfile, saveSession, saveTheme, type Profile, type Theme } from './lib/storage';
@@ -77,6 +77,20 @@ export default function App() {
     return () => window.removeEventListener('popstate', onPop);
   }, []);
 
+  // Sekme arka plana geçince veya sayfadan çıkılırken ses kesilir; arkada çalmaya devam etmez.
+  useEffect(() => {
+    const onVis = () => {
+      if (document.visibilityState === 'hidden') stopAllAudio();
+    };
+    const onPageHide = () => stopAllAudio();
+    document.addEventListener('visibilitychange', onVis);
+    window.addEventListener('pagehide', onPageHide);
+    return () => {
+      document.removeEventListener('visibilitychange', onVis);
+      window.removeEventListener('pagehide', onPageHide);
+    };
+  }, []);
+
   // Socket olayları (bir kez bağlanır)
   useEffect(() => {
     const uninstallAudio = installAudioUnlock();
@@ -120,7 +134,7 @@ export default function App() {
 
     const onDisconnect = () => setConnected(false);
     const onReplaced = () => {
-      stopManual();
+      stopAllAudio();
       stateRef.current = null;
       setState(null);
       setReplaced(true);
@@ -145,6 +159,7 @@ export default function App() {
   useEffect(() => {
     const current = stateRef.current;
     if (current && (route.name !== 'room' || route.code !== current.code)) {
+      stopAllAudio();
       stateRef.current = null;
       void emitAck('room:leave');
       setState(null);
@@ -186,6 +201,7 @@ export default function App() {
   }, [route]);
 
   const leaveRoom = useCallback(async () => {
+    stopAllAudio();
     const s = stateRef.current;
     if (s) clearSession(s.code);
     stateRef.current = null;
@@ -277,6 +293,7 @@ export default function App() {
   }, []);
 
   const abandonHere = useCallback(() => {
+    stopAllAudio();
     const r = routeRef.current;
     // Karşı cihaz oyunda kalabilir; bu cihazdan odadan "ayrılma" göndermiyoruz.
     if (r.name === 'room') clearSession(r.code);
@@ -299,6 +316,7 @@ export default function App() {
   const actions = useMemo<RoomActions>(
     () => ({
       startGame: () => act('game:start', {}),
+      skipPreview: () => act('game:skipPreview', {}),
       skipReveal: () => act('game:skipReveal', {}),
       pick: (payload: PickPayload) => act('game:pick', payload, { silent: true }),
       vote: (side: Side) => act('game:vote', { side }, { silent: true }),

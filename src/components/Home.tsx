@@ -263,7 +263,7 @@ export function JoinGate({
           </p>
         )}
         <button type="button" className="btn btn-ghost btn-sm gate-back" onClick={onBack}>
-          ← Ana sayfaya dön
+          ← Ana menüye dön
         </button>
       </div>
     </div>

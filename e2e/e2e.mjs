@@ -41,6 +41,7 @@ async function newPlayer(name, viewport) {
         });
         return origStart(when, offset, dur);
       };
+      src.addEventListener('ended', () => window.__audioLog.push({ t: 'ended', at: Math.round(performance.now()) }));
       return src;
     };
     const origResume = Orig.prototype.resume;
@@ -73,6 +74,24 @@ async function shot(page, name, fullPage = true) {
 
 async function audioLog(page) {
   return page.evaluate(() => window.__audioLog || []);
+}
+
+/** Başlatılmış ama henüz bitmemiş (çalan/planlanmış) ses kaynağı sayısı. */
+async function activeAudio(page) {
+  const log = await audioLog(page);
+  return log.filter((e) => e.t === 'start').length - log.filter((e) => e.t === 'ended').length;
+}
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/** React kontrollü input[type=range] değerini değiştirir. */
+async function setRange(page, selector, value) {
+  await page.locator(selector).evaluate((el, v) => {
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+    setter.call(el, String(v));
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+    el.dispatchEvent(new Event('change', { bubbles: true }));
+  }, value);
 }
 
 async function isVisible(page, selector) {
@@ -141,6 +160,35 @@ function votePlanFor(matchNo, watchOrder) {
 
 async function playMatch({ players, matchNo, queries, screenshots = false, testAudioDevice = false }) {
   log(`\n=== MAÇ ${matchNo} ===`);
+  // Maç öncesi "Sıradaki Düello" önizlemesi (ilk maçta ana akışta test edildi; burada 2+ için).
+  await sleep(150);
+  if (await players[0].page.locator('.preview-panel').count()) {
+    for (const p of players) await p.page.locator('.preview-panel').waitFor({ timeout: 20000 });
+    const pHeading = (await players[0].page.locator('.preview-head h2').innerText()).trim();
+    const previewText = await players[0].page.locator('.preview-panel').innerText();
+    const bannerText = (await players[0].page.locator('.topic-banner').innerText()).replace(/\s+/g, ' ').trim();
+    log(`   🎺 önizleme: "${pHeading}" | üst şerit: ${bannerText}`);
+    if (!/Tema birazdan/i.test(bannerText)) notes.push(`Maç ${matchNo}: önizlemede tema gizli değil (${bannerText})`);
+    if (previewText.includes('Tema') && (await players[0].page.locator('.pick-panel').count())) notes.push(`Maç ${matchNo}: önizleme sırasında seçim paneli var`);
+    if (screenshots) {
+      await shot(players[0].page, `preview-m${matchNo}-desktop`);
+      await shot(players[1].page, `preview-m${matchNo}-mobile`);
+    }
+    if (matchNo === 2) {
+      // 2. maçta önizlemenin kendiliğinden (süre dolunca) geçmesini bekle
+      const t0 = Date.now();
+      for (const p of players) await p.page.locator('.panel.pick-panel').waitFor({ timeout: 15000 });
+      log(`   ⏳ önizleme otomatik geçti (${Date.now() - t0} ms)`);
+    } else {
+      try {
+        await players[0].page.locator('.preview-foot button').click({ timeout: 3000 });
+        log('   host "Hemen başlat" dedi → seçim ekranı açıldı');
+      } catch {
+        log('   (önizleme kendiliğinden geçti)');
+      }
+      for (const p of players) await p.page.locator('.panel.pick-panel').waitFor({ timeout: 20000 });
+    }
+  }
   // Seçim aşamasının tüm sayfalarda açılmasını bekle
   for (const p of players) {
     await p.page.locator('.panel.pick-panel').waitFor({ timeout: 20000 });
@@ -197,10 +245,45 @@ async function playMatch({ players, matchNo, queries, screenshots = false, testA
   // ---- DİNLEME ----
   for (const p of players) await p.page.locator('.listen-panel').waitFor({ timeout: 20000 });
   log('   🎧 dinleme başladı');
-  await new Promise((r) => setTimeout(r, 900));
-  const hostStarts = (await audioLog(players[0].page)).filter((e) => e.t === 'start' && e.dur != null);
-  log('   hoparlör (host) planlanan ses sayısı:', hostStarts.length, hostStarts.map((s) => `dur=${Math.round(s.dur)}`).join(', '));
-  if (hostStarts.length < 2) notes.push(`Maç ${matchNo}: host için 2 ses planlanmadı (${hostStarts.length})`);
+  const logLenBefore = (await audioLog(players[0].page)).length;
+  await sleep(1000);
+  const newStarts = (await audioLog(players[0].page)).slice(logLenBefore).filter((e) => e.t === 'start');
+  log('   hoparlör (host) planlanan ses sayısı:', newStarts.length, newStarts.map((s) => `dur=${Math.round(s.dur ?? 0)}`).join(', '));
+  if (newStarts.length < 2) notes.push(`Maç ${matchNo}: host için 2 ses planlanmadı (${newStarts.length})`);
+  const hostActive = await activeAudio(players[0].page);
+  log('   host aktif ses kaynağı:', hostActive);
+  if (hostActive < 1) notes.push(`Maç ${matchNo}: host'ta aktif ses yok`);
+
+  // Durdur / Devam et + ses seviyesi (ilk maçta)
+  if (testAudioDevice) {
+    await players[0].page.locator('.listen-controls-row button', { hasText: 'Sesi durdur' }).click();
+    await sleep(450);
+    const afterStop = await activeAudio(players[0].page);
+    log('   ⏹ "Sesi durdur" sonrası host aktif ses:', afterStop);
+    if (afterStop !== 0) notes.push(`Maç ${matchNo}: "Sesi durdur" sesi kesmedi (aktif: ${afterStop})`);
+    if (screenshots) await shot(players[0].page, 'listen-stopped-desktop');
+    await players[0].page.locator('.listen-controls-row button', { hasText: 'Devam et' }).click();
+    await sleep(600);
+    const afterResume = await activeAudio(players[0].page);
+    log('   ▶ "Devam et" sonrası host aktif ses:', afterResume);
+    if (afterResume < 1) notes.push(`Maç ${matchNo}: "Devam et" sesi yeniden başlatmadı`);
+
+    // Ses seviyesi paneli (üst bar)
+    await players[0].page.locator('.vol-btn').click();
+    await players[0].page.locator('.vol-popover').waitFor();
+    await sleep(200);
+    if (screenshots) await shot(players[0].page, 'volume-popover-desktop', false);
+    await setRange(players[0].page, '.vol-popover .volume-range', 30);
+    await sleep(150);
+    const pctText = (await players[0].page.locator('.vol-popover .volume-pct').innerText()).trim();
+    const storedVol = await players[0].page.evaluate(() => localStorage.getItem('sd:volume'));
+    log('   🔊 ses seviyesi %30 →', pctText, '| localStorage:', storedVol);
+    if (pctText !== '30%' || Number(storedVol) !== 0.3) notes.push(`Ses seviyesi uygulanmadı (${pctText}, ${storedVol})`);
+    await setRange(players[0].page, '.vol-popover .volume-range', 80);
+    await players[0].page.keyboard.press('Escape');
+    await sleep(150);
+    if ((await players[0].page.locator('.vol-popover').count()) > 0) notes.push('Ses seviyesi paneli Escape ile kapanmadı');
+  }
 
   await pickers[0].page.locator('.stage-card.is-playing').first().waitFor({ timeout: 8000 });
   if (screenshots) {
@@ -211,19 +294,27 @@ async function playMatch({ players, matchNo, queries, screenshots = false, testA
   // Ses kapalı bir izleyicide "Bu cihazda da çal" testi (ilk maçta)
   if (testAudioDevice) {
     const before = (await audioLog(watchers[0].page)).filter((e) => e.t === 'start').length;
-    const btn = watchers[0].page.locator('.listen-device-note .link-btn');
+    const btn = watchers[0].page.locator('.listen-controls-row button', { hasText: 'Bu cihazda da çal' });
     if (await btn.count()) {
       await btn.click();
-      await new Promise((r) => setTimeout(r, 1600));
+      await sleep(1600);
       const after = (await audioLog(watchers[0].page)).filter((e) => e.t === 'start');
       log(`   📱 ${watchers[0].name} "Bu cihazda da çal" sonrası ses başlatma: ${before} → ${after.length}`);
       if (after.length <= before) notes.push('Ses kapalı cihazda "Bu cihazda da çal" sesi başlatmadı');
+    } else {
+      notes.push('Ses kapalı cihazda "Bu cihazda da çal" düğmesi bulunamadı');
     }
   }
 
   // ---- OYLAMA ----
   for (const w of watchers) await w.page.locator('.vote-panel').waitFor({ timeout: 60000 });
   log('   🗳️ oylama başladı');
+  await sleep(450);
+  const hostActiveAtVote = await activeAudio(players[0].page);
+  const watcherActiveAtVote = await activeAudio(watchers[0].page);
+  log('   🔇 oylama başında aktif ses (host / izleyici):', hostActiveAtVote, '/', watcherActiveAtVote);
+  if (hostActiveAtVote !== 0) notes.push(`Maç ${matchNo}: oylama başladığında host'ta ses sürüyor (${hostActiveAtVote})`);
+  if (watcherActiveAtVote !== 0) notes.push(`Maç ${matchNo}: oylama başladığında izleyicide ses sürüyor (${watcherActiveAtVote})`);
   for (const pk of pickers) {
     if (!(await isVisible(pk.page, '.vote-wait-picker'))) notes.push(`Maç ${matchNo}: seçici ${pk.name} oy veremiyor mesajını görmedi`);
   }
@@ -241,12 +332,12 @@ async function playMatch({ players, matchNo, queries, screenshots = false, testA
   await v1.page.locator('.vote-confirm button').click();
   await v1.page.locator('.vote-done').waitFor({ timeout: 10000 });
 
-  // 2. oy veren: önce tekrar dinle
+  // 2. oy veren: önce tekrar dinle (15 sn'lik klip; oy bitince kesilmesi gerekir)
   const v2 = watchers[1];
   await v2.page.locator('.vote-card.is-clickable').first().waitFor();
   const beforeReplay = (await audioLog(v2.page)).filter((e) => e.t === 'start').length;
   await v2.page.locator(`.vote-card.vote-${plan[v2.name].toLowerCase()} .vote-play`).click();
-  await new Promise((r) => setTimeout(r, 1500));
+  await sleep(1400);
   const afterReplay = (await audioLog(v2.page)).filter((e) => e.t === 'start').length;
   log(`   ↪️ ${v2.name} oy ekranında tekrar dinleme: ${beforeReplay} → ${afterReplay}`);
   if (afterReplay <= beforeReplay) notes.push(`Maç ${matchNo}: oy ekranında tekrar dinleme sesi başlamadı`);
@@ -255,6 +346,13 @@ async function playMatch({ players, matchNo, queries, screenshots = false, testA
   const side2 = plan[v2.name];
   await v2.page.locator(`.vote-card.vote-${side2.toLowerCase()}`).click();
   await v2.page.locator('.vote-confirm button').click();
+
+  // ---- SONUÇ ----
+  for (const p of players) await p.page.locator('.reveal-panel').waitFor({ timeout: 20000 });
+  await sleep(500);
+  const v2ActiveAtReveal = await activeAudio(v2.page);
+  log(`   🔇 sonuç açıldığında ${v2.name} sayfasındaki aktif ses (tekrar dinleme kesilmeli):`, v2ActiveAtReveal);
+  if (v2ActiveAtReveal !== 0) notes.push(`Maç ${matchNo}: oylamadan kalan tekrar dinleme sesi sonuç ekranında sürüyor (${v2ActiveAtReveal})`);
 
   // ---- SONUÇ ----
   for (const p of players) await p.page.locator('.reveal-panel').waitFor({ timeout: 20000 });
@@ -332,8 +430,25 @@ try {
 
   // ---------------- TURNUVA ----------------
   await ayse.page.getByRole('button', { name: /Turnuvayı Başlat/ }).click();
-  for (const p of players) await p.page.locator('.match-header').waitFor({ timeout: 20000 });
-  log('\nTurnuva başladı!');
+  // Kura / "Sıradaki Düello" önizlemesi (tema henüz gizli)
+  await ayse.page.locator('.preview-panel').waitFor({ timeout: 20000 });
+  for (const p of players) await p.page.locator('.preview-panel').waitFor({ timeout: 20000 });
+  log('\nTurnuva başladı — önce kura/önizleme ekranı');
+  const previewHeading = (await ayse.page.locator('.preview-head h2').innerText()).trim();
+  const previewBanner = (await ayse.page.locator('.topic-banner').innerText()).replace(/\s+/g, ' ').trim();
+  const previewHasPick = await ayse.page.locator('.pick-panel').count();
+  log('   önizleme başlığı:', previewHeading, '| üst şerit:', previewBanner);
+  if (!/Tema birazdan/i.test(previewBanner)) notes.push(`Önizlemede tema gizli değil: ${previewBanner}`);
+  if (previewHasPick > 0) notes.push('Önizleme sırasında seçim paneli görünüyor');
+  // Seçim henüz yapılamaz: önizleme sırasında "Seç" ekranı yok, VS kartı ve ağaç var
+  if ((await ayse.page.locator('.versus-card .versus-side').count()) !== 2) notes.push('Önizlemede VS kartı 2 oyuncu göstermiyor');
+  if ((await ayse.page.locator('.preview-bracket .bracket').count()) === 0) notes.push('Önizlemede turnuva ağacı yok');
+  await sleep(300);
+  await shot(ayse.page, 'preview-draw-desktop');
+  await shot(mehmet.page, 'preview-draw-mobile');
+  await ayse.page.locator('.preview-foot button').click();
+  for (const p of players) await p.page.locator('.panel.pick-panel').waitFor({ timeout: 20000 });
+  log('   host "Hemen başlat" dedi → seçim ekranı açıldı');
 
   await playMatch({
     players,

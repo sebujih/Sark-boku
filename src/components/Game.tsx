@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
-import { PRE_ROLL_MS, REVEAL_MS } from '../../shared/constants';
-import type { CurrentMatchView, RevealSideView, RevealVoteView, RoomState, Side } from '../../shared/types';
+import { PREVIEW_MS, PRE_ROLL_MS, REVEAL_MS } from '../../shared/constants';
+import type { CurrentMatchView, PlayerView, RevealSideView, RevealVoteView, RoomState, Side } from '../../shared/types';
 import type { RoomActions } from '../lib/actions';
-import { playManual, startDuelAudio, stopManual, unlockAudio, useAudio } from '../lib/audio';
+import { playManual, startDuelAudio, stopAllAudio, stopManual, unlockAudio, useAudio } from '../lib/audio';
 import { clamp, cls, roundLabel, ytMusicUrl } from '../lib/format';
 import { useServerNow } from '../lib/useServerNow';
 import { Artwork } from './Artwork';
@@ -10,15 +10,18 @@ import { Avatar } from './Avatar';
 import { Bracket } from './Bracket';
 import { Confetti } from './Confetti';
 import { PickPanel } from './PickPanel';
+import { VolumeSlider } from './VolumeSlider';
 import {
   IconArrowRight,
   IconCheck,
   IconCrown,
   IconExternal,
+  IconMic,
   IconPlay,
   IconSpeakerOff,
   IconSpeakerOn,
   IconStop,
+  IconUsers,
 } from './icons';
 
 const RING_C = 2 * Math.PI * 33;
@@ -27,6 +30,14 @@ export function Game({ state, actions }: { state: RoomState; actions: RoomAction
   const game = state.game;
   const match = game?.current ?? null;
   const me = state.players.find((p) => p.id === state.you);
+
+  // Maç veya aşama değişince önceki aşamadan kalan tüm sesleri (düello + tekrar dinleme) kes.
+  useEffect(
+    () => () => {
+      stopAllAudio();
+    },
+    [state.phase, match?.id, match?.status],
+  );
 
   if (!game || !match || !me) {
     return (
@@ -43,6 +54,7 @@ export function Game({ state, actions }: { state: RoomState; actions: RoomAction
       <div className="game-layout">
         <section className="game-main">
           <MatchHeader state={state} match={match} />
+          {match.status === 'preview' && <PreviewPanel state={state} match={match} actions={actions} />}
           {match.status === 'picking' && <PickPanel state={state} match={match} actions={actions} />}
           {match.status === 'listening' && <ListenPanel state={state} match={match} actions={actions} />}
           {match.status === 'voting' && <VotePanel state={state} match={match} actions={actions} />}
@@ -50,19 +62,122 @@ export function Game({ state, actions }: { state: RoomState; actions: RoomAction
         </section>
 
         <aside className="game-side">
-          <section className="side-card">
-            <div className="side-head">
-              <h3>🗺️ Turnuva ağacı</h3>
-              <span className="side-sub">
-                Maç {match.number}/{match.total}
-              </span>
-            </div>
-            <Bracket state={state} />
-          </section>
+          {match.status !== 'preview' && (
+            <section className="side-card">
+              <div className="side-head">
+                <h3>🗺️ Turnuva ağacı</h3>
+                <span className="side-sub">
+                  Maç {match.number}/{match.total}
+                </span>
+              </div>
+              <Bracket state={state} />
+            </section>
+          )}
           <Scoreboard state={state} />
         </aside>
       </div>
     </main>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Maç öncesi önizleme: "Sıradaki Düello" (kura ekranı)
+// ---------------------------------------------------------------------------
+
+function PreviewPanel({ state, match: m, actions }: { state: RoomState; match: CurrentMatchView; actions: RoomActions }) {
+  const [skipping, setSkipping] = useState(false);
+  const [pa, pb] = [state.players.find((p) => p.id === m.pickerIds[0]), state.players.find((p) => p.id === m.pickerIds[1])];
+  if (!pa || !pb) return null;
+  const meId = state.you;
+  const isHost = state.hostId === meId;
+  const iAmPicker = pa.id === meId || pb.id === meId;
+  const opponent = pa.id === meId ? pb : pb.id === meId ? pa : null;
+  const isDraw = m.round === 0 && m.number === 1;
+  const isFinal = m.round === m.roundCount - 1;
+
+  const skip = async () => {
+    if (skipping) return;
+    setSkipping(true);
+    const res = await actions.skipPreview();
+    if (!res.ok) setSkipping(false);
+  };
+
+  return (
+    <section className="panel preview-panel">
+      <div className="preview-head">
+        <span className="kicker kicker-sun rotate-neg">{isDraw ? '🎲 kura çekildi' : '🎺 sıradaki düello'}</span>
+        <h2>{isDraw ? 'Kura çekildi!' : isFinal ? 'Final zamanı!' : 'Sıradaki düello'}</h2>
+        <p>
+          {isDraw
+            ? 'Eşleşmeler belli oldu. İlk düellonun teması birazdan açıklanacak.'
+            : isFinal
+              ? 'Şampiyonluk maçı birazdan başlıyor. Tema geri sayımdan sonra açıklanacak.'
+              : 'Tema birazdan açıklanacak; ardından iki rakip şarkı aramaya başlayacak.'}
+        </p>
+      </div>
+
+      <div className="versus-card">
+        <VersusSide p={pa} isMe={pa.id === meId} />
+        <div className="versus-mid" aria-hidden="true">
+          <span className="vs-badge vs-big">VS</span>
+        </div>
+        <VersusSide p={pb} isMe={pb.id === meId} />
+      </div>
+
+      <div className="preview-note">
+        {iAmPicker && opponent ? (
+          <>
+            <IconMic size={18} />
+            <span>
+              Sıra sende: <strong>{opponent.emoji} {opponent.name}</strong> ile karşılaşacaksın. Tema açılınca{' '}
+              {state.settings.pickSeconds} saniyelik seçim süren başlayacak.
+            </span>
+          </>
+        ) : (
+          <>
+            <IconUsers size={18} />
+            <span>
+              Bu düelloda yarışmıyorsun; ama birazdan <strong>oy vermen</strong> için A ve B çalacak. Şimdilik kimin
+              kiminle eşleştiğine bak.
+            </span>
+          </>
+        )}
+      </div>
+
+      <div className="preview-bracket">
+        <div className="side-head">
+          <h3>🗺️ Turnuva ağacı</h3>
+          <span className="side-sub">
+            Maç {m.number}/{m.total}
+          </span>
+        </div>
+        <Bracket state={state} />
+      </div>
+
+      <div className="preview-foot">
+        {isHost ? (
+          <button type="button" className="btn btn-primary btn-lg" onClick={() => void skip()} disabled={skipping}>
+            {skipping ? 'Başlatılıyor…' : 'Hemen başlat'} <IconArrowRight size={18} />
+          </button>
+        ) : (
+          <span className="preview-wait">Tema birazdan açıklanacak — geri sayım sürüyor…</span>
+        )}
+      </div>
+    </section>
+  );
+}
+
+function VersusSide({ p, isMe }: { p: PlayerView; isMe: boolean }) {
+  return (
+    <div className={cls('versus-side', isMe && 'is-me')} style={{ ['--pcolor' as string]: p.color }}>
+      <Avatar emoji={p.emoji} color={p.color} size={78} />
+      <strong className="versus-name">{p.name}</strong>
+      {isMe ? (
+        <span className="versus-tag is-you">sen</span>
+      ) : (
+        <span className="versus-tag is-ghost">{p.isHost ? 'oda sahibi' : 'rakip'}</span>
+      )}
+    </div>
   );
 }
 
@@ -78,7 +193,11 @@ function MatchHeader({ state, match: m }: { state: RoomState; match: CurrentMatc
   let remainingMs = 0;
   let totalMs = 1000;
   let label = '';
-  if (m.status === 'picking') {
+  if (m.status === 'preview') {
+    remainingMs = m.phaseEndsAt - now;
+    totalMs = PREVIEW_MS;
+    label = 'Hazırlık';
+  } else if (m.status === 'picking') {
     remainingMs = m.phaseEndsAt - now;
     totalMs = state.settings.pickSeconds * 1000;
     label = 'Seçim';
@@ -118,14 +237,28 @@ function MatchHeader({ state, match: m }: { state: RoomState; match: CurrentMatc
           Maç {m.number} / {m.total}
         </span>
       </div>
-      <div className="topic-banner">
-        <span className="topic-emoji" aria-hidden="true">
-          {m.topic.emoji}
-        </span>
-        <div className="topic-text">
-          <span className="topic-kicker">Tema</span>
-          <h2>{m.topic.text}</h2>
-        </div>
+      <div className={cls('topic-banner', !m.topic && 'is-preview')}>
+        {m.topic ? (
+          <>
+            <span className="topic-emoji" aria-hidden="true">
+              {m.topic.emoji}
+            </span>
+            <div className="topic-text">
+              <span className="topic-kicker">Tema</span>
+              <h2>{m.topic.text}</h2>
+            </div>
+          </>
+        ) : (
+          <>
+            <span className="topic-emoji" aria-hidden="true">
+              🎺
+            </span>
+            <div className="topic-text">
+              <span className="topic-kicker">Sıradaki düello</span>
+              <h2>Tema birazdan…</h2>
+            </div>
+          </>
+        )}
         <div
           className={cls('timer-ring', urgent && 'is-urgent')}
           role="timer"
@@ -168,12 +301,26 @@ function ListenPanel({ state, match: m, actions }: { state: RoomState; match: Cu
   const clips = m.clips;
   const audioRunning = audio.ctxState === 'running';
   const audioOn = !!me?.audioOn;
+  const [stoppedByMe, setStoppedByMe] = useState(false);
+  const [resumeTick, setResumeTick] = useState(0);
 
   useEffect(() => {
-    if (!audioOn || !clips || !audioRunning) return undefined;
+    setStoppedByMe(false);
+  }, [m.id]);
+
+  // Sekme arka plandan dönünce (ses güvenlik için kesilmişti) kaldığı yerden devam et.
+  useEffect(() => {
+    const onVis = () => {
+      if (document.visibilityState === 'visible') setResumeTick((t) => t + 1);
+    };
+    document.addEventListener('visibilitychange', onVis);
+    return () => document.removeEventListener('visibilitychange', onVis);
+  }, []);
+
+  useEffect(() => {
+    if (!audioOn || stoppedByMe || !clips || !audioRunning) return undefined;
     return startDuelAudio({ clips, listenStartAt: start, listenSeconds: L });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [m.id, audioOn, clips?.A.url, clips?.B.url, audioRunning, start, L]);
+  }, [m.id, audioOn, stoppedByMe, clips?.A.url, clips?.B.url, audioRunning, start, L, resumeTick]);
 
   const speakers = state.players.filter((p) => p.connected && p.audioOn);
   const overall = clamp((now - start) / (2 * L * 1000), 0, 1);
@@ -214,19 +361,48 @@ function ListenPanel({ state, match: m, actions }: { state: RoomState; match: Cu
         </div>
       </div>
 
-      {audioOn && !audioRunning && (
+      {audioOn && !audioRunning && !stoppedByMe && (
         <button type="button" className="btn btn-sun btn-lg btn-block unlock-banner" onClick={() => void unlockAudio()}>
           <IconSpeakerOn size={20} /> Sesi başlat — tarayıcı sesi engelledi, buraya dokun
         </button>
       )}
 
+      <div className="listen-controls-row">
+        {audioOn ? (
+          <button
+            type="button"
+            className={cls('btn btn-sm', stoppedByMe ? 'btn-mint' : 'btn-paper')}
+            onClick={() => setStoppedByMe((s) => !s)}
+            aria-pressed={stoppedByMe}
+            title={stoppedByMe ? 'Sesi kaldığın yerden sürdür' : 'Bu cihazdaki sesi durdur'}
+          >
+            {stoppedByMe ? (
+              <>
+                <IconPlay size={15} /> Devam et
+              </>
+            ) : (
+              <>
+                <IconStop size={15} /> Sesi durdur
+              </>
+            )}
+          </button>
+        ) : (
+          <button type="button" className="btn btn-sm btn-paper" onClick={() => void actions.setAudio(true)}>
+            <IconSpeakerOn size={15} /> Bu cihazda da çal
+          </button>
+        )}
+        <VolumeSlider compact label="Müzik ses seviyesi" />
+      </div>
+
       {!audioOn ? (
         <div className="listen-device-note">
           <IconSpeakerOff size={18} />
           <span>Bu cihazda ses kapalı.</span>
-          <button type="button" className="link-btn" onClick={() => void actions.setAudio(true)}>
-            Bu cihazda da çal
-          </button>
+        </div>
+      ) : stoppedByMe ? (
+        <div className="listen-device-note">
+          <IconSpeakerOff size={18} />
+          <span>Ses bu cihazda durduruldu. “Devam et” ile kaldığın yerden sürer.</span>
         </div>
       ) : (
         <div className="listen-device-note is-on">

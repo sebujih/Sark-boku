@@ -214,6 +214,12 @@ io.on('connection', (socket) => {
     reply(cb, ctx.room.submitVote(ctx.playerId, (payload as { side?: unknown } | null)?.side));
   });
 
+  onEvent(socket, 'game:skipPreview', (_payload, cb) => {
+    const ctx = roomCtx(socket);
+    if (!ctx) return reply(cb, { ok: false, error: 'NOT_IN_ROOM' });
+    reply(cb, ctx.room.skipPreview(ctx.playerId));
+  });
+
   onEvent(socket, 'game:skipReveal', (_payload, cb) => {
     const ctx = roomCtx(socket);
     if (!ctx) return reply(cb, { ok: false, error: 'NOT_IN_ROOM' });

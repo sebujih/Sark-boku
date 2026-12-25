@@ -29,6 +29,8 @@ export const MAX_CUSTOM_TOPICS = 20;
 /** Kaç saniyelik önizlemenin başlangıcı ("patlama noktası") bulunurken en az bu kadar süre kalmalı. */
 export const REVEAL_MS = 9000;
 export const PRE_ROLL_MS = 1700;
+/** Her düellodan önce gösterilen "Sıradaki Düello" önizlemesinin süresi. */
+export const PREVIEW_MS = 4500;
 export const HOST_GRACE_MS = 25000;
 
 export const ROOM_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ';

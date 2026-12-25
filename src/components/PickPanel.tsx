@@ -67,7 +67,10 @@ export function PickPanel({ state, match, actions }: PickPanelProps) {
           <>
             {match.pickAttempt > 0 && (
               <p className="attempt-note">
-                🎲 Süre doldu ama kimse seçememişti; yeni temayla tekrar deniyorsunuz: <strong>{match.topic.emoji} {match.topic.text}</strong>
+                🎲 Süre doldu ama kimse seçememişti; yeni temayla tekrar deniyorsunuz:{' '}
+                <strong>
+                  {match.topic?.emoji} {match.topic?.text}
+                </strong>
               </p>
             )}
             <PickSearch state={state} match={match} actions={actions} />
@@ -94,7 +97,10 @@ export function PickPanel({ state, match, actions }: PickPanelProps) {
       </div>
       {match.pickAttempt > 0 && (
         <p className="attempt-note">
-          🎲 İlk turda kimse seçemedi; yeni temayla tekrar deniyorlar: <strong>{match.topic.emoji} {match.topic.text}</strong>
+          🎲 İlk turda kimse seçemedi; yeni temayla tekrar deniyorlar:{' '}
+          <strong>
+            {match.topic?.emoji} {match.topic?.text}
+          </strong>
         </p>
       )}
       <div className="watch-tip">

@@ -72,6 +72,16 @@ export function IconCheck({ size = 18, className }: IconProps) {
   );
 }
 
+export function IconHome({ size = 18, className }: IconProps) {
+  return (
+    <Svg size={size} className={className}>
+      <path d="M4 10.8 12 4l8 6.8" />
+      <path d="M6 9.6V19a1.3 1.3 0 0 0 1.3 1.3h9.4A1.3 1.3 0 0 0 18 19V9.6" />
+      <path d="M10 20.3v-5.4h4v5.4" />
+    </Svg>
+  );
+}
+
 export function IconMoon({ size = 18, className }: IconProps) {
   return (
     <Svg size={size} className={className}>

@@ -14,6 +14,7 @@ import {
   NAME_MAX,
   PICK_OPTIONS,
   PRE_ROLL_MS,
+  PREVIEW_MS,
   REVEAL_MS,
   VOTE_OPTIONS,
 } from '../../shared/constants';
@@ -506,6 +507,17 @@ export class Room {
   // Oyun eylemleri
   // -------------------------------------------------------------------------
 
+  skipPreview(actorId: string): Ack {
+    const now = Date.now();
+    this.sync(now);
+    if (actorId !== this.hostId) return fail('NOT_HOST');
+    const m = this.pointerMatch();
+    if (this.phase !== 'playing' || !m || m.status !== 'preview') return fail('NOTHING_TO_SKIP');
+    m.phaseEndsAt = now - 1;
+    this.commit();
+    return ok();
+  }
+
   skipReveal(actorId: string): Ack {
     const now = Date.now();
     this.sync(now);
@@ -607,13 +619,14 @@ export class Room {
     }
   }
 
+  /** Maçı "Sıradaki Düello" önizlemesiyle açar; tema ve seçim süresi önizleme bitince başlar. */
   private beginMatch(m: InternalMatch, now: number): void {
     const t = this.tournament!;
     m.number = ++t.matchCounter;
-    m.topic = this.drawTopic();
-    m.status = 'picking';
+    m.topic = null;
+    m.status = 'preview';
     m.phaseStartedAt = now;
-    m.phaseEndsAt = now + this.settings.pickSeconds * 1000;
+    m.phaseEndsAt = now + PREVIEW_MS;
     m.picks.clear();
     m.votes.clear();
     m.attempt = 0;
@@ -622,6 +635,14 @@ export class Room {
     m.listenStartAt = null;
     m.winnerId = null;
     m.loserId = null;
+  }
+
+  /** Önizleme bittiğinde temayı çeker ve şarkı seçim süresini başlatır. */
+  private beginPicking(m: InternalMatch, now: number): void {
+    m.topic = this.drawTopic();
+    m.status = 'picking';
+    m.phaseStartedAt = now;
+    m.phaseEndsAt = now + this.settings.pickSeconds * 1000;
   }
 
   private drawTopic(): InternalTopic {
@@ -815,6 +836,13 @@ export class Room {
         this.beginMatch(m, now);
         continue;
       }
+      if (m.status === 'preview') {
+        if (now >= m.phaseEndsAt) {
+          this.beginPicking(m, now);
+          continue;
+        }
+        return;
+      }
       if (m.status === 'picking') {
         if (m.picks.size >= 2) {
           this.startListening(m, now);
@@ -893,7 +921,14 @@ export class Room {
     if (this.destroyed || this.phase !== 'playing') return;
     const m = this.pointerMatch();
     if (!m) return;
-    if (m.status !== 'picking' && m.status !== 'listening' && m.status !== 'voting' && m.status !== 'reveal') return;
+    if (
+      m.status !== 'preview' &&
+      m.status !== 'picking' &&
+      m.status !== 'listening' &&
+      m.status !== 'voting' &&
+      m.status !== 'reveal'
+    )
+      return;
     const delay = Math.max(0, m.phaseEndsAt - Date.now()) + 10;
     this.timer = setTimeout(() => {
       this.timer = null;
@@ -1045,7 +1080,7 @@ export class Room {
       total: t.totalMatches,
       round: m.round,
       roundCount: t.rounds.length,
-      topic: { emoji: m.topic?.emoji ?? '✨', text: m.topic?.text ?? '' },
+      topic: m.topic ? { emoji: m.topic.emoji, text: m.topic.text } : null,
       pickerIds: [m.a!, m.b!],
       status: m.status as CurrentMatchView['status'],
       phaseStartedAt: m.phaseStartedAt,

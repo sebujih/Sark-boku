@@ -5,6 +5,7 @@ export type PushToast = (text: string, tone?: ToastTone) => void;
 
 export interface RoomActions {
   startGame: () => Promise<Ack>;
+  skipPreview: () => Promise<Ack>;
   skipReveal: () => Promise<Ack>;
   pick: (payload: PickPayload) => Promise<Ack>;
   vote: (side: Side) => Promise<Ack>;
