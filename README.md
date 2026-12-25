@@ -1,5 +1,7 @@
 # 🎧 Şarkı Düellosu
 
+[![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/sebujih/Sark-boku)
+
 Arkadaşlarınla telefonlarından oynayabileceğin, **online, tek elemeli bir müzik turnuvası**.
 Her düelloda bir **tema** çıkar; iki rakip o temaya en çok yakışan şarkıyı 30 saniye içinde seçer,
 şarkılar kimin seçtiği belli olmadan **A** ve **B** olarak dinlenir, oda oylar, kazanan tur atlar.
